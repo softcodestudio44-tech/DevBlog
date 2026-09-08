@@ -32,6 +32,7 @@ export const useMessages = (channelId) => {
         .from('messages')
         .select(MESSAGE_SELECT)
         .eq('channel_id', channelId)
+        .is('deleted_at', null)
         .order('created_at', { ascending: true });
 
       if (error) throw error;
@@ -184,6 +185,9 @@ export const useMessages = (channelId) => {
             .update({ deleted_at: new Date().toISOString() })
             .eq('id', messageId);
           if (error) throw error;
+          setMessages((prev) =>
+            prev.map((m) => (m.id === messageId ? { ...m, deleted_at: new Date().toISOString() } : m))
+          );
           return true;
         }
 

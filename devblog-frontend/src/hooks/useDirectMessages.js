@@ -37,6 +37,7 @@ export const useDirectMessages = (otherUserId) => {
         .from('direct_messages')
         .select(DM_SELECT)
         .or(`and(sender_id.eq.${user.id},recipient_id.eq.${otherUserId}),and(sender_id.eq.${otherUserId},recipient_id.eq.${user.id})`)
+        .is('deleted_at', null)
         .order('created_at', { ascending: true });
 
       if (error) throw error;
@@ -239,6 +240,9 @@ export const useDirectMessages = (otherUserId) => {
             .update({ deleted_at: new Date().toISOString() })
             .eq('id', messageId);
           if (error) throw error;
+          setMessages((prev) =>
+            prev.map((m) => (m.id === messageId ? { ...m, deleted_at: new Date().toISOString() } : m))
+          );
           return true;
         }
 

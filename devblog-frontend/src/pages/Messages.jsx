@@ -174,22 +174,45 @@ const Messages = () => {
     navigate(`${window.location.pathname}${query ? `?${query}` : ''}`, { replace: true });
   }, [searchParams, isAuthenticated, user, navigate]);
 
-  // Resolve the pending DM target against the connected people list
+  // Resolve the pending DM target: if the requested user isn't already in the
+  // connected list (e.g. a brand-new member reached from their profile or from
+  // a community/chat), fetch their profile directly and start the conversation.
   useEffect(() => {
     if (!pendingDMUserId || loading) return;
-    if (dmHistory.length === 0) {
-      setPendingDMUserId(null);
-      return;
-    }
     const target = dmHistory.find(u => u.id === pendingDMUserId);
     if (target) {
       setActiveDMUser(target);
       setReplyTo(null);
       setShowSidebar(false);
       setTimeout(() => markAsRead(), 300);
+      setPendingDMUserId(null);
+      return;
     }
-    setPendingDMUserId(null);
-  }, [pendingDMUserId, dmHistory, loading]);
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('id, name, avatar, email')
+          .eq('id', pendingDMUserId)
+          .single();
+        if (cancelled || error || !data || data.id === user?.id) return;
+        setDmHistory(prev => (prev.some(u => u.id === data.id) ? prev : [...prev, data]));
+        setActiveDMUser(data);
+        setReplyTo(null);
+        setShowSidebar(false);
+        setTimeout(() => markAsRead(), 300);
+      } catch (err) {
+        console.error('Failed to resolve DM target:', err);
+      } finally {
+        if (!cancelled) setPendingDMUserId(null);
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [pendingDMUserId, dmHistory, loading, user?.id]);
+
 
   const startDM = async (targetUser) => {
     if (!targetUser || targetUser.id === user?.id) return;

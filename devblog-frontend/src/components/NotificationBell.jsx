@@ -12,15 +12,28 @@ const NotificationBell = () => {
   const [showDropdown, setShowDropdown] = useState(false);
   const dropdownRef = useRef(null);
   const previousUnreadRef = useRef(0);
+  const notifiedIdsRef = useRef(new Set());
+
+  const requestPermission = async () => {
+    if (!('Notification' in window)) return;
+    const result = await Notification.requestPermission();
+    if (result === 'granted') {
+      new Notification('Notifications enabled');
+    }
+  };
 
   useEffect(() => {
     if (unreadCount > previousUnreadRef.current && !showDropdown) {
       if ('Notification' in window && Notification.permission === 'granted') {
-        new Notification('New notification on DevBlog');
+        const fresh = notifications.filter(n => !notifiedIdsRef.current.has(n.id));
+        fresh.forEach(n => {
+          notifiedIdsRef.current.add(n.id);
+          new Notification(n.message || 'New notification on DevBlog');
+        });
       }
     }
     previousUnreadRef.current = unreadCount;
-  }, [unreadCount, showDropdown]);
+  }, [unreadCount, notifications, showDropdown]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -111,6 +124,16 @@ const NotificationBell = () => {
                     </button>
                   )}
                 </div>
+
+                {'Notification' in window && Notification.permission !== 'granted' && (
+                  <button
+                    onClick={requestPermission}
+                    className="w-full px-4 py-2.5 flex items-center justify-center gap-2 border-b border-white/10 text-xs font-medium text-primary-300 hover:text-primary-200 hover:bg-white/[0.03] transition-colors"
+                  >
+                    <Bell className="w-3.5 h-3.5" />
+                    Enable desktop notifications
+                  </button>
+                )}
 
                 <div className="max-h-80 overflow-y-auto">
                   {notifications.length === 0 ? (

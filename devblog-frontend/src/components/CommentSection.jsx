@@ -5,9 +5,12 @@ import { MessageCircle, Send, CornerDownRight, Trash2 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { sendNotification } from '../lib/notify';
+import { isAdminUser } from '../lib/admin';
+import { useToast } from '../context/ToastContext';
 
 const CommentItem = ({ comment, postId, postAuthorId, onCommentAdded, depth = 0 }) => {
   const { user, isAuthenticated } = useAuth();
+  const { toast } = useToast();
   const [replying, setReplying] = useState(false);
   const [replyContent, setReplyContent] = useState('');
   const [showReplies, setShowReplies] = useState(true);
@@ -62,14 +65,16 @@ const CommentItem = ({ comment, postId, postAuthorId, onCommentAdded, depth = 0 
         .eq('id', comment.id);
       if (error) throw error;
       onCommentAdded();
+      toast({ type: 'success', title: 'Comment deleted' });
     } catch (error) {
       console.error('Error deleting comment:', error);
+      toast({ type: 'notification', title: 'Delete failed', body: 'Could not delete comment.' });
     }
   };
 
   const isCommentAuthor = user && user.id === comment.author_id;
   const isPostOwner = user && user.id === postAuthorId;
-  const isAdmin = user && (user.role === 'admin' || user.email === 'sofcodestudio44@gmail.com');
+  const isAdmin = isAdminUser(user);
   const canDelete = isCommentAuthor || isPostOwner || isAdmin;
 
   return (

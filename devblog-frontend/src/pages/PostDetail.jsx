@@ -9,6 +9,7 @@ import LikeButton from '../components/LikeButton';
 import CommentSection from '../components/CommentSection';
 import MarkdownRenderer from '../components/MarkdownRenderer';
 import SEO from '../components/SEO';
+import { isAdminUser } from '../lib/admin';
 
 const PostDetail = () => {
   const { id } = useParams();
@@ -106,7 +107,7 @@ const PostDetail = () => {
   }
 
   const isAuthor = user && user.id === post.author_id;
-  const isAdmin = user && (user.role === 'admin' || user.email === 'sofcodestudio44@gmail.com');
+  const isAdmin = isAdminUser(user);
   const canDelete = isAuthor || isAdmin;
 
   return (

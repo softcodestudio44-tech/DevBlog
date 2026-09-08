@@ -277,6 +277,14 @@ const Community = () => {
     if (!activeChannel) return;
     setBusy(true);
     try {
+      // First delete all messages in the channel
+      const { error: msgError } = await supabase
+        .from('messages')
+        .delete()
+        .eq('channel_id', activeChannel.id);
+      if (msgError) throw msgError;
+
+      // Then delete the channel itself
       const { error } = await supabase
         .from('channels')
         .delete()
@@ -296,11 +304,11 @@ const Community = () => {
         localStorage.removeItem(CHANNEL_ROOM_KEY);
       }
       toast({ type: 'success', title: 'Channel deleted', body: 'The channel and its messages were removed.' });
-      setConfirm(null);
     } catch (err) {
       console.error('Failed to delete channel:', err);
       toast({ type: 'notification', title: 'Delete failed', body: err.message || 'Could not delete the channel.' });
     } finally {
+      setConfirm(null);
       setBusy(false);
     }
   };
