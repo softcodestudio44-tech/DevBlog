@@ -69,6 +69,8 @@ BEGIN
   FROM public.messages m
   WHERE m.channel_id = NEW.channel_id
     AND m.author_id <> NEW.author_id;
+
+  RETURN NULL;
 END;
 $$;
 
