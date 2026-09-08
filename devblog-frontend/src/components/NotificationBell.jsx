@@ -1,9 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Bell, MessageCircle, Heart, UserPlus, AtSign, Hash, X, CheckCheck } from 'lucide-react';
+import { Bell, MessageCircle, Heart, UserPlus, AtSign, Hash, FileText, CheckCheck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../hooks/useNotifications';
+import { navigateToNotification, requestNotificationPermission } from '../lib/browserNotify';
 
 const NotificationBell = () => {
   const { user } = useAuth();
@@ -11,37 +12,21 @@ const NotificationBell = () => {
   const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications();
   const [showDropdown, setShowDropdown] = useState(false);
   const dropdownRef = useRef(null);
-  const previousUnreadRef = useRef(0);
-  const notifiedIdsRef = useRef(new Set());
 
   const requestPermission = async () => {
-    if (!('Notification' in window)) return;
-    const result = await Notification.requestPermission();
-    if (result === 'granted') {
-      new Notification('Notifications enabled');
+    const granted = await requestNotificationPermission();
+    if (granted) {
+      new Notification('Notifications enabled', { icon: '/maskable-icon-192x192.png' });
+    }
+  };
+
+  const handleClickOutside = (event) => {
+    if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+      setShowDropdown(false);
     }
   };
 
   useEffect(() => {
-    if (unreadCount > previousUnreadRef.current && !showDropdown) {
-      if ('Notification' in window && Notification.permission === 'granted') {
-        const fresh = notifications.filter(n => !notifiedIdsRef.current.has(n.id));
-        fresh.forEach(n => {
-          notifiedIdsRef.current.add(n.id);
-          new Notification(n.message || 'New notification on DevBlog');
-        });
-      }
-    }
-    previousUnreadRef.current = unreadCount;
-  }, [unreadCount, notifications, showDropdown]);
-
-  useEffect(() => {
-    const handleClickOutside = (event) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
-        setShowDropdown(false);
-      }
-    };
-
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
@@ -49,21 +34,7 @@ const NotificationBell = () => {
   const handleNotificationClick = (notification) => {
     if (!notification.read) markAsRead(notification.id);
     setShowDropdown(false);
-
-    let path = null;
-    const type = notification.type;
-    if (type === 'like' || type === 'comment' || type === 'reply' || type === 'mention') {
-      path = notification.source_id ? `/post/${notification.source_id}` : null;
-    } else if (type === 'follow') {
-      const target = notification.actor_id || notification.source_id;
-      path = target ? `/user/${target}` : null;
-    } else if (type === 'message' || type === 'dm') {
-      const target = notification.actor_id || notification.source_id;
-      path = target ? `/messages?user=${target}` : '/messages';
-    } else if (type === 'channel') {
-      path = '/community';
-    }
-
+    const path = navigateToNotification(notification);
     if (path) navigate(path);
   };
 
@@ -73,8 +44,10 @@ const NotificationBell = () => {
       case 'comment':
       case 'reply': return <MessageCircle className="w-4 h-4 text-primary-400" />;
       case 'follow': return <UserPlus className="w-4 h-4 text-purple-400" />;
+      case 'join': return <UserPlus className="w-4 h-4 text-emerald-400" />;
       case 'mention': return <AtSign className="w-4 h-4 text-yellow-400" />;
       case 'message': return <MessageCircle className="w-4 h-4 text-primary-400" />;
+      case 'post': return <FileText className="w-4 h-4 text-amber-400" />;
       case 'channel': return <Hash className="w-4 h-4 text-primary-400" />;
       default: return <Bell className="w-4 h-4 text-primary-400" />;
     }
@@ -85,6 +58,7 @@ const NotificationBell = () => {
       <button
         onClick={() => setShowDropdown(!showDropdown)}
         className="relative p-2 rounded-xl hover:bg-white/[0.03] text-white/70 hover:text-white transition-all"
+        aria-label="Notifications"
       >
         <Bell className="w-5 h-5" />
         {unreadCount > 0 && (
@@ -131,7 +105,7 @@ const NotificationBell = () => {
                     className="w-full px-4 py-2.5 flex items-center justify-center gap-2 border-b border-white/10 text-xs font-medium text-primary-300 hover:text-primary-200 hover:bg-white/[0.03] transition-colors"
                   >
                     <Bell className="w-3.5 h-3.5" />
-                    Enable desktop notifications
+                    Enable desktop notifications (popup + sound)
                   </button>
                 )}
 

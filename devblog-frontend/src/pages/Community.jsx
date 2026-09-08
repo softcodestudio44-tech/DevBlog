@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { 
   MessageCircle, Send, Users, Hash, Menu, X, 
   Trash2, Search, CornerUpLeft, MoreVertical, Shield, BookOpen, Pencil
@@ -71,6 +71,22 @@ const Community = () => {
 
   // Use the messages hook with the active channel
   const { messages: channelMessages, sendMessage, deleteMessage, loading: messagesLoading } = useMessages(activeChannel?.id);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // Deep-link: ?channel=<id> from a notification popup opens that channel
+  useEffect(() => {
+    if (!channels.length) return;
+    const paramChannel = searchParams.get('channel');
+    if (paramChannel) {
+      const target = channels.find((c) => c.id === paramChannel);
+      if (target) {
+        setActiveChannel(target);
+        setShowSidebar(false);
+        localStorage.setItem(CHANNEL_ROOM_KEY, target.id);
+      }
+      setSearchParams({}, { replace: true });
+    }
+  }, [channels, searchParams, setSearchParams]);
 
   // Reset the rules banner + menus whenever the channel changes
   useEffect(() => {

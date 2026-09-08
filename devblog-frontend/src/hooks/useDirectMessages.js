@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { sendNotification } from '../lib/notify';
 import { isOnline, enqueueAction } from '../lib/offline';
+import { getProfileCache, hydrateProfile, setProfileCache } from '../lib/profileCache';
 
 const DM_SELECT = `
   *,
@@ -20,6 +21,13 @@ export const useDirectMessages = (otherUserId) => {
   useEffect(() => {
     otherUserRef.current = otherUserId;
   }, [otherUserId]);
+
+  // Seed the profile cache with the local user so realtime echoes render instantly
+  useEffect(() => {
+    if (user?.id) {
+      setProfileCache(user.id, { id: user.id, name: user.name, avatar: user.avatar, email: user.email });
+    }
+  }, [user?.id, user?.name, user?.avatar]);
 
   // Fetch DMs between current user and other user
   const fetchMessages = useCallback(async () => {
@@ -67,15 +75,30 @@ export const useDirectMessages = (otherUserId) => {
           filter: `and(sender_id=eq.${user.id},recipient_id=eq.${otherUserId})`,
         },
         async (payload) => {
-          const { data, error } = await supabase
-            .from('direct_messages')
-            .select(DM_SELECT)
-            .eq('id', payload.new.id)
-            .single();
-          if (error || !data) return;
+          const row = payload.new;
+          const sender = getProfileCache(row.sender_id)
+            || { id: row.sender_id, name: '…', avatar: null };
+          const recipient = getProfileCache(row.recipient_id)
+            || (otherUserRef.current ? { id: otherUserRef.current, name: '…', avatar: null } : { id: row.recipient_id, name: '…', avatar: null });
           setMessages((prev) => {
-            if (prev.some((m) => m.id === data.id)) return prev;
-            return [...prev, data];
+            if (prev.some((m) => m.id === row.id)) return prev;
+            return [...prev, { ...row, sender, recipient }];
+          });
+          const ids = [...new Set([row.sender_id, row.recipient_id])];
+          await Promise.all(ids.map((id) => hydrateProfile(id))).then((profiles) => {
+            const hydrated = {};
+            profiles.forEach((p, i) => { if (p) hydrated[ids[i]] = p; });
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === row.id
+                  ? {
+                      ...m,
+                      sender: hydrated[row.sender_id] || m.sender,
+                      recipient: hydrated[row.recipient_id] || m.recipient,
+                    }
+                  : m
+              )
+            );
           });
         }
       )
@@ -88,15 +111,30 @@ export const useDirectMessages = (otherUserId) => {
           filter: `and(sender_id=eq.${otherUserId},recipient_id=eq.${user.id})`,
         },
         async (payload) => {
-          const { data, error } = await supabase
-            .from('direct_messages')
-            .select(DM_SELECT)
-            .eq('id', payload.new.id)
-            .single();
-          if (error || !data) return;
+          const row = payload.new;
+          const sender = getProfileCache(row.sender_id)
+            || { id: row.sender_id, name: '…', avatar: null };
+          const recipient = getProfileCache(row.recipient_id)
+            || (otherUserRef.current ? { id: otherUserRef.current, name: '…', avatar: null } : { id: row.recipient_id, name: '…', avatar: null });
           setMessages((prev) => {
-            if (prev.some((m) => m.id === data.id)) return prev;
-            return [...prev, data];
+            if (prev.some((m) => m.id === row.id)) return prev;
+            return [...prev, { ...row, sender, recipient }];
+          });
+          const ids = [...new Set([row.sender_id, row.recipient_id])];
+          await Promise.all(ids.map((id) => hydrateProfile(id))).then((profiles) => {
+            const hydrated = {};
+            profiles.forEach((p, i) => { if (p) hydrated[ids[i]] = p; });
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === row.id
+                  ? {
+                      ...m,
+                      sender: hydrated[row.sender_id] || m.sender,
+                      recipient: hydrated[row.recipient_id] || m.recipient,
+                    }
+                  : m
+              )
+            );
           });
         }
       )

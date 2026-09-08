@@ -29,7 +29,7 @@ const Messages = () => {
   const [pendingDMUserId, setPendingDMUserId] = useState(null);
   const [newMessage, setNewMessage] = useState('');
   const [loading, setLoading] = useState(true);
-  const [showSidebar, setShowSidebar] = useState(false);
+  const [showSidebar, setShowSidebar] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 1024 : false));
   const [searchQuery, setSearchQuery] = useState('');
   const [replyTo, setReplyTo] = useState(null);
   const [pendingAttachment, setPendingAttachment] = useState(null);
@@ -115,12 +115,13 @@ const Messages = () => {
 
       setDmHistory(data || []);
 
-      // Reconcile the active conversation against the connected list:
-      // never show a user who isn't a mutual friend/DM partner.
+      // Do NOT auto-open a conversation — always let the user pick who to
+      // chat with from the list. Only a pending DM target (e.g. from a
+      // notification or a profile page) opens a conversation.
       setActiveDMUser((current) => {
         const list = data || [];
         if (current && list.some(u => u.id === current.id)) return current;
-        return list[0] || null;
+        return null;
       });
 
       setLoading(false);

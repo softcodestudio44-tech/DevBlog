@@ -47,6 +47,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Never cache API/auth traffic (Supabase REST, storage, realtime) — always
+  // hit the network so chat data stays fresh. Only static assets are cached.
+  try {
+    const hostname = new URL(request.url).hostname;
+    if (hostname.endsWith('supabase.co') || hostname === 'api.supabase.ai') {
+      return;
+    }
+  } catch (err) {
+    // ignore malformed URLs
+  }
+
   // HTML pages - network first, fall back to cache, then to app shell
   if (request.mode === 'navigate' || request.destination === 'document') {
     event.respondWith(
@@ -83,6 +94,47 @@ self.addEventListener('fetch', (event) => {
         .catch(() => cachedResponse);
 
       return cachedResponse || fetchPromise;
+    })
+  );
+});
+
+// --- Web Push (background notifications when the app is closed) ---
+// Fire-and-forget: if a push platform (e.g. Supabase web push) is ever
+// connected, incoming pushes are surfaced here. Data payload format:
+// { title?, body?/message?, icon?, url? }
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch (err) {
+    payload = { body: event.data ? event.data.text() : 'You have a new DevBlog notification' };
+  }
+
+  const title = payload.title || 'DevBlog';
+  const options = {
+    body: payload.body || payload.message || 'You have a new DevBlog notification',
+    icon: payload.icon || '/maskable-icon-192x192.png',
+    badge: '/favicon-32x32.png',
+    tag: payload.tag || 'devblog-push',
+    data: { url: payload.url || '/' },
+  };
+
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || '/';
+
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if ('focus' in client) {
+          client.navigate(url);
+          return client.focus();
+        }
+      }
+      return clients.openWindow(url);
     })
   );
 });

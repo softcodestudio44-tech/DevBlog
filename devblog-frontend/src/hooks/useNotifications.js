@@ -1,6 +1,20 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { fireNotification, requestNotificationPermission } from '../lib/browserNotify';
+
+// The app route the user should be on for a given notification type.
+const relevantPath = (type, sourceId, actorId) => {
+  if (type === 'channel') return '/community';
+  if (type === 'message' || type === 'dm') return '/messages';
+  if (type === 'post' || type === 'like' || type === 'comment' || type === 'reply' || type === 'mention') {
+    return sourceId ? `/post/${sourceId}` : null;
+  }
+  if (type === 'follow' || type === 'join') {
+    return actorId || sourceId ? `/user/${actorId || sourceId}` : null;
+  }
+  return null;
+};
 
 export const useNotifications = () => {
   const { user } = useAuth();
@@ -8,6 +22,16 @@ export const useNotifications = () => {
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const popupIdsRef = useRef(new Set());
+
+  // Best-effort: request permission once per session (user gesture not
+  // required in most browsers from a hook, but harmless to try).
+  useEffect(() => {
+    if (!user?.id) return;
+    if ('Notification' in window && Notification.permission === 'default') {
+      requestNotificationPermission();
+    }
+  }, [user?.id]);
 
   // Fetch notifications
   const fetchNotifications = useCallback(async () => {
@@ -66,6 +90,19 @@ export const useNotifications = () => {
             return [newNotification, ...prev];
           });
           setUnreadCount((prev) => prev + 1);
+
+          // Desktop popup + chime: once per notification id. Suppressed only
+          // when the user is actively looking at the relevant page and the
+          // tab is focused (they can already see it). Works in background tabs.
+          if (!popupIdsRef.current.has(newNotification.id)) {
+            popupIdsRef.current.add(newNotification.id);
+            const path = relevantPath(newNotification.type, newNotification.source_id, newNotification.actor_id);
+            const focusedOnSource = document.hasFocus() && path && window.location.pathname === path;
+            if (!focusedOnSource) {
+              fireNotification(newNotification);
+            }
+          }
+
           // Re-fetch so the realtime row gets its actor profile join populated
           fetchNotifications();
         }

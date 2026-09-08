@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { isOnline, enqueueAction } from '../lib/offline';
+import { getProfileCache, hydrateProfile, setProfileCache } from '../lib/profileCache';
 
 const MESSAGE_SELECT = `*, author:profiles(id, name, avatar, email)`;
 
@@ -11,6 +12,13 @@ export const useMessages = (channelId) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const channelRef = useRef(channelId);
+
+  // Seed the profile cache with the local user so realtime echoes render instantly
+  useEffect(() => {
+    if (user?.id) {
+      setProfileCache(user.id, { id: user.id, name: user.name, avatar: user.avatar, email: user.email });
+    }
+  }, [user?.id, user?.name, user?.avatar]);
 
   useEffect(() => {
     channelRef.current = channelId;
@@ -62,16 +70,23 @@ export const useMessages = (channelId) => {
           filter: `channel_id=eq.${channelId}`,
         },
         async (payload) => {
-          const { data, error } = await supabase
-            .from('messages')
-            .select(MESSAGE_SELECT)
-            .eq('id', payload.new.id)
-            .single();
-          if (error || !data) return;
+          // Append instantly from the realtime row (REPLICA IDENTITY FULL
+          // delivers every column), then hydrate the author profile lazily
+          // instead of blocking on an extra REST round-trip.
+          const row = payload.new;
+          const cached = getProfileCache(row.author_id);
           setMessages((prev) => {
-            if (prev.some((m) => m.id === data.id)) return prev;
-            return [...prev, data];
+            if (prev.some((m) => m.id === row.id)) return prev;
+            return [...prev, { ...row, author: cached || { id: row.author_id, name: '…', avatar: null } }];
           });
+          if (!cached) {
+            const profile = await hydrateProfile(row.author_id);
+            if (profile) {
+              setMessages((prev) =>
+                prev.map((m) => (m.id === row.id ? { ...m, author: profile } : m))
+              );
+            }
+          }
         }
       )
       .on(
