@@ -3,6 +3,26 @@ import { supabase } from '../lib/supabase';
 
 const AuthContext = createContext();
 
+// Attach the authenticated access token to the Realtime socket so that
+// RLS-protected postgres_changes subscriptions (DMs, notifications) receive
+// events for the current user. Realtime v1 authorizes channels at JOIN time,
+// so when the token changes we reconnect to force channels to re-join with
+// the authenticated claims.
+const applyRealtimeAuth = async (session) => {
+  const token = session?.access_token || null;
+  if (token) {
+    const previous = supabase.realtime.accessTokenValue;
+    const changed = previous && previous !== token;
+    supabase.realtime.setAuth(token);
+    if (changed) {
+      supabase.realtime.disconnect();
+      supabase.realtime.connect();
+    }
+  } else {
+    supabase.realtime.setAuth('');
+  }
+};
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
@@ -55,6 +75,7 @@ export const AuthProvider = ({ children }) => {
     // Check for existing session
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (session?.user) {
+        await applyRealtimeAuth(session);
         const profile = await ensureProfile(session.user);
         setUser({ ...session.user, ...profile });
         setProfile(profile);
@@ -67,15 +88,18 @@ export const AuthProvider = ({ children }) => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, session) => {
         if (event === 'SIGNED_IN' && session?.user) {
+          await applyRealtimeAuth(session);
           const profile = await ensureProfile(session.user);
           setUser({ ...session.user, ...profile });
           setProfile(profile);
           setIsAuthenticated(true);
         } else if (event === 'SIGNED_OUT') {
+          await applyRealtimeAuth(null);
           setUser(null);
           setProfile(null);
           setIsAuthenticated(false);
         } else if (event === 'TOKEN_REFRESHED' && session?.user) {
+          await applyRealtimeAuth(session);
           const profile = await ensureProfile(session.user);
           setUser({ ...session.user, ...profile });
           setProfile(profile);
