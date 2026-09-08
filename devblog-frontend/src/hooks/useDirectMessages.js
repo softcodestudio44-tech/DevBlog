@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { sendNotification } from '../lib/notify';
 import { isOnline, enqueueAction } from '../lib/offline';
 import { getProfileCache, hydrateProfile, setProfileCache } from '../lib/profileCache';
+import { useRealtimeFallback } from './useRealtimeFallback';
 
 const DM_SELECT = `
   *,
@@ -17,6 +18,7 @@ export const useDirectMessages = (otherUserId) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const otherUserRef = useRef(otherUserId);
+  const latestRef = useRef(null);
 
   useEffect(() => {
     otherUserRef.current = otherUserId;
@@ -50,11 +52,49 @@ export const useDirectMessages = (otherUserId) => {
 
       if (error) throw error;
       setMessages(data || []);
+      if (data && data.length) {
+        latestRef.current = data[data.length - 1].created_at;
+      } else {
+        latestRef.current = null;
+      }
     } catch (err) {
       console.error('Error fetching DMs:', err);
       setError(err.message);
     } finally {
       setLoading(false);
+    }
+  }, [otherUserId, user?.id]);
+
+  // Incremental catch-up poll for DMs the realtime pipeline missed.
+  const pollNew = useCallback(async () => {
+    if (!otherUserId || !user?.id || !latestRef.current) return;
+    try {
+      const { data, error } = await supabase
+        .from('direct_messages')
+        .select(DM_SELECT)
+        .or(`and(sender_id.eq.${user.id},recipient_id.eq.${otherUserId}),and(sender_id.eq.${otherUserId},recipient_id.eq.${user.id})`)
+        .is('deleted_at', null)
+        .gte('created_at', latestRef.current)
+        .order('created_at', { ascending: true });
+
+      if (error) throw error;
+      if (!data || !data.length) return;
+
+      const latestPolled = data[data.length - 1].created_at;
+      if (String(latestPolled).localeCompare(String(latestRef.current)) > 0) {
+        latestRef.current = latestPolled;
+      }
+
+      setMessages((prev) => {
+        const seen = new Set(prev.map((m) => m.id));
+        const fresh = data.filter((m) => !seen.has(m.id));
+        if (!fresh.length) return prev;
+        const merged = [...prev, ...fresh];
+        merged.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+        return merged;
+      });
+    } catch (err) {
+      console.error('Error polling DMs:', err);
     }
   }, [otherUserId, user?.id]);
 
@@ -172,6 +212,8 @@ export const useDirectMessages = (otherUserId) => {
       supabase.removeChannel(channel);
     };
   }, [otherUserId, user?.id, fetchMessages]);
+
+  useRealtimeFallback(pollNew, 10000);
 
   // Send a DM
   const sendMessage = useCallback(

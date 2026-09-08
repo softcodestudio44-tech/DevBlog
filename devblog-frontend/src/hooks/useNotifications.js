@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { fireNotification, requestNotificationPermission } from '../lib/browserNotify';
+import { useRealtimeFallback } from './useRealtimeFallback';
 
 // The app route the user should be on for a given notification type.
 const relevantPath = (type, sourceId, actorId) => {
@@ -23,6 +24,7 @@ export const useNotifications = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const popupIdsRef = useRef(new Set());
+  const latestRef = useRef(null);
 
   // Best-effort: request permission once per session (user gesture not
   // required in most browsers from a hook, but harmless to try).
@@ -59,6 +61,11 @@ export const useNotifications = () => {
       if (error) throw error;
       setNotifications(data || []);
       setUnreadCount((data || []).filter((n) => !n.read).length);
+      if (data && data.length) {
+        latestRef.current = data[0].created_at;
+      } else {
+        latestRef.current = null;
+      }
     } catch (err) {
       console.error('Error fetching notifications:', err);
       setError(err.message);
@@ -66,6 +73,63 @@ export const useNotifications = () => {
       setLoading(false);
     }
   }, [user?.id]);
+
+  // Shared ingest for one new notification (realtime and poll paths).
+  const handleNewNotification = useCallback((newNotification) => {
+    if (!newNotification || !newNotification.id) return;
+    // Already ingested (realtime or earlier poll run): skip without double-counting.
+    if (popupIdsRef.current.has(newNotification.id)) return;
+    popupIdsRef.current.add(newNotification.id);
+
+    if (latestRef.current && String(newNotification.created_at).localeCompare(String(latestRef.current)) > 0) {
+      latestRef.current = newNotification.created_at;
+    }
+
+    setNotifications((prev) => [
+      newNotification,
+      ...prev.filter((n) => n.id !== newNotification.id),
+    ]);
+    setUnreadCount((prev) => prev + 1);
+
+    // Desktop popup + chime: once per notification id. Suppressed only
+    // when the user is actively looking at the relevant page and the
+    // tab is focused (they can already see it). Works in background tabs.
+    const path = relevantPath(newNotification.type, newNotification.source_id, newNotification.actor_id);
+    const focusedOnSource = document.hasFocus() && path && window.location.pathname === path;
+    if (!focusedOnSource) {
+      fireNotification(newNotification);
+    }
+  }, []);
+
+  // Incremental catch-up poll for notifications the realtime pipeline missed.
+  const pollNew = useCallback(async () => {
+    if (!user?.id || !latestRef.current) return;
+    try {
+      const { data, error } = await supabase
+        .from('notifications')
+        .select(`
+          *,
+          actor:profiles!notifications_actor_id_fkey(id, name, avatar, email)
+        `)
+        .eq('user_id', user.id)
+        .gte('created_at', latestRef.current)
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+      if (!data || !data.length) return;
+
+      let maxSeen = latestRef.current;
+      for (let i = data.length - 1; i >= 0; i--) {
+        handleNewNotification(data[i]);
+        if (data[i].created_at && String(data[i].created_at).localeCompare(String(maxSeen)) > 0) {
+          maxSeen = data[i].created_at;
+        }
+      }
+      latestRef.current = maxSeen;
+    } catch (err) {
+      console.error('Error polling notifications:', err);
+    }
+  }, [user?.id, handleNewNotification]);
 
   // Subscribe to new notifications
   useEffect(() => {
@@ -85,23 +149,7 @@ export const useNotifications = () => {
         },
         (payload) => {
           const newNotification = payload.new;
-          setNotifications((prev) => {
-            if (prev.some((n) => n.id === newNotification.id)) return prev;
-            return [newNotification, ...prev];
-          });
-          setUnreadCount((prev) => prev + 1);
-
-          // Desktop popup + chime: once per notification id. Suppressed only
-          // when the user is actively looking at the relevant page and the
-          // tab is focused (they can already see it). Works in background tabs.
-          if (!popupIdsRef.current.has(newNotification.id)) {
-            popupIdsRef.current.add(newNotification.id);
-            const path = relevantPath(newNotification.type, newNotification.source_id, newNotification.actor_id);
-            const focusedOnSource = document.hasFocus() && path && window.location.pathname === path;
-            if (!focusedOnSource) {
-              fireNotification(newNotification);
-            }
-          }
+          handleNewNotification(newNotification);
 
           // Re-fetch so the realtime row gets its actor profile join populated
           fetchNotifications();
@@ -112,7 +160,9 @@ export const useNotifications = () => {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [user?.id, fetchNotifications]);
+  }, [user?.id, fetchNotifications, handleNewNotification]);
+
+  useRealtimeFallback(pollNew, 10000);
 
   // Mark a single notification as read
   const markAsRead = useCallback(

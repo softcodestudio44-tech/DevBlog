@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { isOnline, enqueueAction } from '../lib/offline';
 import { getProfileCache, hydrateProfile, setProfileCache } from '../lib/profileCache';
+import { useRealtimeFallback } from './useRealtimeFallback';
 
 const MESSAGE_SELECT = `*, author:profiles(id, name, avatar, email)`;
 
@@ -12,6 +13,7 @@ export const useMessages = (channelId) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const channelRef = useRef(channelId);
+  const latestRef = useRef(null);
 
   // Seed the profile cache with the local user so realtime echoes render instantly
   useEffect(() => {
@@ -45,11 +47,50 @@ export const useMessages = (channelId) => {
 
       if (error) throw error;
       setMessages(data || []);
+      if (data && data.length) {
+        latestRef.current = data[data.length - 1].created_at;
+      } else {
+        latestRef.current = null;
+      }
     } catch (err) {
       console.error('Error fetching messages:', err);
       setError(err.message);
     } finally {
       setLoading(false);
+    }
+  }, [channelId]);
+
+  // Incremental catch-up poll for rows the realtime pipeline missed.
+  // Merges only brand-new rows, preserving optimistic/offline placeholders.
+  const pollNew = useCallback(async () => {
+    if (!channelId || !latestRef.current) return;
+    try {
+      const { data, error } = await supabase
+        .from('messages')
+        .select(MESSAGE_SELECT)
+        .eq('channel_id', channelId)
+        .is('deleted_at', null)
+        .gte('created_at', latestRef.current)
+        .order('created_at', { ascending: true });
+
+      if (error) throw error;
+      if (!data || !data.length) return;
+
+      const latestPolled = data[data.length - 1].created_at;
+      if (String(latestPolled).localeCompare(String(latestRef.current)) > 0) {
+        latestRef.current = latestPolled;
+      }
+
+      setMessages((prev) => {
+        const seen = new Set(prev.map((m) => m.id));
+        const fresh = data.filter((m) => !seen.has(m.id));
+        if (!fresh.length) return prev;
+        const merged = [...prev, ...fresh];
+        merged.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+        return merged;
+      });
+    } catch (err) {
+      console.error('Error polling messages:', err);
     }
   }, [channelId]);
 
@@ -122,6 +163,8 @@ export const useMessages = (channelId) => {
       supabase.removeChannel(channel);
     };
   }, [channelId, fetchMessages]);
+
+  useRealtimeFallback(pollNew, 10000);
 
   // Send a message
   const sendMessage = useCallback(
