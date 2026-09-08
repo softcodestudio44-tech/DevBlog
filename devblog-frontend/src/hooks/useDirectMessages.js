@@ -168,6 +168,22 @@ export const useDirectMessages = (otherUserId) => {
       }
 
       try {
+        // Optimistic insert: show the message instantly in the sender's UI
+        // while the DB insert + realtime round-trip happens in the background.
+        const tempId = `optimistic-${Date.now()}`;
+        const optimisticMsg = {
+          id: tempId,
+          content: content.trim(),
+          sender_id: user.id,
+          recipient_id: otherUserId,
+          read_at: null,
+          deleted_at: null,
+          created_at: new Date().toISOString(),
+          optimistic: true,
+          sender: { id: user.id, name: user.name, avatar: user.avatar },
+        };
+        setMessages((prev) => [...prev, optimisticMsg]);
+
         const { data, error } = await supabase
           .from('direct_messages')
           .insert({
@@ -179,6 +195,13 @@ export const useDirectMessages = (otherUserId) => {
           .single();
 
         if (error) throw error;
+
+        // Replace the optimistic message with the real one (dedupe by id).
+        setMessages((prev) => [
+          ...prev.filter((m) => m.id !== tempId && m.id !== data.id),
+          data,
+        ]);
+
         if (otherUserId !== user.id) {
           await sendNotification({
             userId: otherUserId,
@@ -193,6 +216,8 @@ export const useDirectMessages = (otherUserId) => {
       } catch (err) {
         console.error('Error sending DM:', err);
         setError(err.message);
+        // Roll back the optimistic message on failure.
+        setMessages((prev) => prev.filter((m) => !m.optimistic));
         return { error: err.message };
       }
     },

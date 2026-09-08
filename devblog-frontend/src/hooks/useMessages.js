@@ -141,6 +141,19 @@ export const useMessages = (channelId) => {
       }
 
       try {
+        // Optimistic insert: show the message instantly in the sender's UI.
+        const tempId = `optimistic-${Date.now()}`;
+        const optimisticMsg = {
+          id: tempId,
+          content: content.trim(),
+          channel_id: channelId,
+          author_id: user.id,
+          created_at: new Date().toISOString(),
+          optimistic: true,
+          author: { id: user.id, name: user.name, avatar: user.avatar },
+        };
+        setMessages((prev) => [...prev, optimisticMsg]);
+
         const { data, error } = await supabase
           .from('messages')
           .insert({
@@ -152,10 +165,16 @@ export const useMessages = (channelId) => {
           .single();
 
         if (error) throw error;
+        // Replace the optimistic message with the real one (dedupe by id).
+        setMessages((prev) => [
+          ...prev.filter((m) => m.id !== tempId && m.id !== data.id),
+          data,
+        ]);
         return data;
       } catch (err) {
         console.error('Error sending message:', err);
         setError(err.message);
+        setMessages((prev) => prev.filter((m) => !m.optimistic));
         return { error: err.message };
       }
     },
