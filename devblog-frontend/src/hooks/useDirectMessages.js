@@ -137,8 +137,11 @@ export const useDirectMessages = (otherUserId) => {
 
   // Send a DM
   const sendMessage = useCallback(
-    async (content) => {
-      if (!content?.trim() || !otherUserId || !user?.id) return null;
+    async (content, attachment = null) => {
+      if (!content?.trim() && !attachment) return null;
+      if (!otherUserId || !user?.id) return null;
+
+      const messageContent = content?.trim() || '';
 
       // Offline: queue the DM for sync and echo it locally
       if (!isOnline()) {
@@ -146,21 +149,28 @@ export const useDirectMessages = (otherUserId) => {
         enqueueAction({
           type: 'dm',
           payload: {
-            content: content.trim(),
+            content: messageContent,
             sender_id: user.id,
             recipient_id: otherUserId,
             created_at: queuedAt,
+            ...(attachment ? {
+              attachment_url: attachment.url,
+              attachment_name: attachment.name,
+              attachment_type: attachment.type,
+              attachment_size: attachment.size,
+            } : {}),
           },
         });
         setMessages((prev) => [
           ...prev,
           {
             id: `offline-${queuedAt}`,
-            content: content.trim(),
+            content: messageContent,
             sender_id: user.id,
             recipient_id: otherUserId,
             created_at: queuedAt,
             queued: true,
+            ...(attachment || {}),
             sender: { id: user.id, name: user.name, avatar: user.avatar },
           },
         ]);
@@ -173,24 +183,33 @@ export const useDirectMessages = (otherUserId) => {
         const tempId = `optimistic-${Date.now()}`;
         const optimisticMsg = {
           id: tempId,
-          content: content.trim(),
+          content: messageContent,
           sender_id: user.id,
           recipient_id: otherUserId,
           read_at: null,
           deleted_at: null,
           created_at: new Date().toISOString(),
           optimistic: true,
+          ...(attachment || {}),
           sender: { id: user.id, name: user.name, avatar: user.avatar },
         };
         setMessages((prev) => [...prev, optimisticMsg]);
 
+        const insertPayload = {
+          content: messageContent,
+          sender_id: user.id,
+          recipient_id: otherUserId,
+        };
+        if (attachment) {
+          insertPayload.attachment_url = attachment.url;
+          insertPayload.attachment_name = attachment.name;
+          insertPayload.attachment_type = attachment.type;
+          insertPayload.attachment_size = attachment.size;
+        }
+
         const { data, error } = await supabase
           .from('direct_messages')
-          .insert({
-            content: content.trim(),
-            sender_id: user.id,
-            recipient_id: otherUserId,
-          })
+          .insert(insertPayload)
           .select(DM_SELECT)
           .single();
 

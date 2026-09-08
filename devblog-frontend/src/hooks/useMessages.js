@@ -110,8 +110,11 @@ export const useMessages = (channelId) => {
 
   // Send a message
   const sendMessage = useCallback(
-    async (content) => {
-      if (!content?.trim() || !channelId || !user?.id) return null;
+    async (content, attachment = null) => {
+      if (!content?.trim() && !attachment) return null;
+      if (!channelId || !user?.id) return null;
+
+      const messageContent = content?.trim() || '';
 
       // Offline: queue the message and echo it locally
       if (!isOnline()) {
@@ -119,21 +122,28 @@ export const useMessages = (channelId) => {
         enqueueAction({
           type: 'channel-message',
           payload: {
-            content: content.trim(),
+            content: messageContent,
             channel_id: channelId,
             author_id: user.id,
             created_at: queuedAt,
+            ...(attachment ? {
+              attachment_url: attachment.url,
+              attachment_name: attachment.name,
+              attachment_type: attachment.type,
+              attachment_size: attachment.size,
+            } : {}),
           },
         });
         setMessages((prev) => [
           ...prev,
           {
             id: `offline-${queuedAt}`,
-            content: content.trim(),
+            content: messageContent,
             channel_id: channelId,
             author_id: user.id,
             created_at: queuedAt,
             queued: true,
+            ...(attachment || {}),
             author: { id: user.id, name: user.name, avatar: user.avatar },
           },
         ]);
@@ -145,22 +155,31 @@ export const useMessages = (channelId) => {
         const tempId = `optimistic-${Date.now()}`;
         const optimisticMsg = {
           id: tempId,
-          content: content.trim(),
+          content: messageContent,
           channel_id: channelId,
           author_id: user.id,
           created_at: new Date().toISOString(),
           optimistic: true,
+          ...(attachment || {}),
           author: { id: user.id, name: user.name, avatar: user.avatar },
         };
         setMessages((prev) => [...prev, optimisticMsg]);
 
+        const insertPayload = {
+          content: messageContent,
+          channel_id: channelId,
+          author_id: user.id,
+        };
+        if (attachment) {
+          insertPayload.attachment_url = attachment.url;
+          insertPayload.attachment_name = attachment.name;
+          insertPayload.attachment_type = attachment.type;
+          insertPayload.attachment_size = attachment.size;
+        }
+
         const { data, error } = await supabase
           .from('messages')
-          .insert({
-            content: content.trim(),
-            channel_id: channelId,
-            author_id: user.id,
-          })
+          .insert(insertPayload)
           .select(MESSAGE_SELECT)
           .single();
 

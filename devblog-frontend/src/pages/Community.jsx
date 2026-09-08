@@ -2,16 +2,19 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { 
   MessageCircle, Send, Users, Hash, Menu, X, 
-  Trash2, Paperclip, Search, CornerUpLeft, MoreVertical, Shield, BookOpen, Pencil
+  Trash2, Search, CornerUpLeft, MoreVertical, Shield, BookOpen, Pencil
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import MarkdownRenderer from '../components/MarkdownRenderer';
 import ConfirmDialog from '../components/ConfirmDialog';
 import OnlineDot from '../components/OnlineDot';
+import AttachmentCard from '../components/AttachmentCard';
+import AttachmentPicker from '../components/AttachmentPicker';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useMessages } from '../hooks/useMessages';
 import { isAdminUser, isAdminEmail } from '../lib/admin';
+import { uploadChatFile } from '../lib/storage';
 
 const CHANNEL_ROOM_KEY = 'devblog-community-active-room';
 
@@ -51,6 +54,7 @@ const Community = () => {
   const [showSidebar, setShowSidebar] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [replyTo, setReplyTo] = useState(null);
+  const [pendingAttachment, setPendingAttachment] = useState(null);
   const [rulesOpen, setRulesOpen] = useState(true);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [menuMsgId, setMenuMsgId] = useState(null);
@@ -126,19 +130,31 @@ const Community = () => {
 
   const handleSend = async (e) => {
     e.preventDefault();
-    if (!newMessage.trim() || !activeChannel) return;
+    if ((!newMessage.trim() && !pendingAttachment) || !activeChannel) return;
     
     const content = replyTo
       ? `> ${replyTo.content}\n\n${newMessage.trim()}`
       : newMessage.trim();
 
-    const res = await sendMessage(content);
+    let attachment = null;
+    if (pendingAttachment) {
+      try {
+        attachment = await uploadChatFile(user.id, pendingAttachment);
+      } catch (err) {
+        console.error('Upload failed:', err);
+        toast({ type: 'notification', title: 'Upload failed', body: err.message || 'Could not upload attachment. Try a smaller file.' });
+        return;
+      }
+    }
+
+    const res = await sendMessage(content, attachment);
     if (res?.error) {
       toast({ type: 'notification', title: 'Could not send message', body: res.error });
       return;
     }
     setNewMessage('');
     setReplyTo(null);
+    setPendingAttachment(null);
     if (inputRef.current) inputRef.current.focus();
   };
 
@@ -645,6 +661,16 @@ const Community = () => {
                         <>
                           <div className={`px-4 py-3 rounded-3xl ${isOwn ? 'bg-[#3d2460] text-white rounded-br-sm' : 'bg-[#1a1d27] text-white/90 rounded-bl-sm border border-white/10 shadow-sm shadow-black/10'}`}>
                             <MarkdownRenderer content={msg.content} />
+                            {msg.attachment_url && (
+                              <AttachmentCard
+                                attachment={{
+                                  url: msg.attachment_url,
+                                  name: msg.attachment_name,
+                                  type: msg.attachment_type,
+                                  size: msg.attachment_size,
+                                }}
+                              />
+                            )}
                           </div>
                           <div className="mt-2 flex justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                             <button onClick={() => handleReplyToMessage(msg)} type="button" className="p-1 rounded-full hover:bg-white/10 text-white/50">
@@ -717,9 +743,11 @@ const Community = () => {
               </div>
             )}
             <form onSubmit={handleSend} className="flex items-end gap-2">
-              <button type="button" className="p-2.5 rounded-full hover:bg-white/5 text-white/30 transition-colors flex-shrink-0">
-                <Paperclip className="w-5 h-5" />
-              </button>
+              <AttachmentPicker
+                attachment={pendingAttachment}
+                onSelect={setPendingAttachment}
+                onRemove={() => setPendingAttachment(null)}
+              />
               <div className="flex-1 relative">
                 <input
                   ref={inputRef}
@@ -733,7 +761,7 @@ const Community = () => {
               </div>
               <button
                 type="submit"
-                disabled={!newMessage.trim() || !activeChannel}
+                disabled={(!newMessage.trim() && !pendingAttachment) || !activeChannel}
                 className="w-11 h-11 rounded-full bg-primary flex items-center justify-center hover:bg-primary-400 transition-all disabled:opacity-20 disabled:hover:bg-primary shadow-lg shadow-blue-500/20 flex-shrink-0"
               >
                 <Send className="w-5 h-5 text-white" />

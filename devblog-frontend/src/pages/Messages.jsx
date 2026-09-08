@@ -2,16 +2,19 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { 
   MessageCircle, Send, Users, Menu, X, 
-  Trash2, Paperclip, MoreVertical, Search, CornerUpLeft
+  Trash2, MoreVertical, Search, CornerUpLeft
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import MarkdownRenderer from '../components/MarkdownRenderer';
 import ConfirmDialog from '../components/ConfirmDialog';
 import OnlineDot from '../components/OnlineDot';
+import AttachmentCard from '../components/AttachmentCard';
+import AttachmentPicker from '../components/AttachmentPicker';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useDirectMessages } from '../hooks/useDirectMessages';
 import { isAdminUser } from '../lib/admin';
+import { uploadChatFile } from '../lib/storage';
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
 
@@ -29,6 +32,7 @@ const Messages = () => {
   const [showSidebar, setShowSidebar] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [replyTo, setReplyTo] = useState(null);
+  const [pendingAttachment, setPendingAttachment] = useState(null);
   const [menuMsgId, setMenuMsgId] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -234,7 +238,7 @@ const Messages = () => {
 
   const handleSend = async (e) => {
     e.preventDefault();
-    if (!newMessage.trim() || !activeDMUser || !user?.id) return;
+    if ((!newMessage.trim() && !pendingAttachment) || !activeDMUser || !user?.id) return;
     
     if (activeDMUser.id === user.id) {
       toast({ type: 'notification', title: "Can't message yourself", body: 'Pick a different conversation.' });
@@ -245,7 +249,18 @@ const Messages = () => {
       ? `> ${replyTo.content}\n\n${newMessage.trim()}`
       : newMessage.trim();
 
-    const res = await sendDM(content);
+    let attachment = null;
+    if (pendingAttachment) {
+      try {
+        attachment = await uploadChatFile(user.id, pendingAttachment);
+      } catch (err) {
+        console.error('Upload failed:', err);
+        toast({ type: 'notification', title: 'Upload failed', body: err.message || 'Could not upload attachment. Try a smaller file.' });
+        return;
+      }
+    }
+
+    const res = await sendDM(content, attachment);
     if (res?.error) {
       toast({ type: 'notification', title: 'Could not send message', body: res.error });
       return;
@@ -255,6 +270,7 @@ const Messages = () => {
     }
     setNewMessage('');
     setReplyTo(null);
+    setPendingAttachment(null);
     if (inputRef.current) inputRef.current.focus();
   };
 
@@ -546,6 +562,16 @@ const Messages = () => {
                               : 'bg-[#1a1d27] text-white/90 rounded-tl-sm border border-white/10 shadow-sm shadow-black/10'
                           }`}>
                             <MarkdownRenderer content={msg.content} />
+                            {msg.attachment_url && (
+                              <AttachmentCard
+                                attachment={{
+                                  url: msg.attachment_url,
+                                  name: msg.attachment_name,
+                                  type: msg.attachment_type,
+                                  size: msg.attachment_size,
+                                }}
+                              />
+                            )}
                           </div>
                           <div className="mt-2 flex justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                             <button onClick={() => handleReplyToMessage(msg)} type="button" className="p-1 rounded-full hover:bg-white/10 text-white/50" aria-label="Reply">
@@ -614,9 +640,11 @@ const Messages = () => {
               </div>
             )}
             <form onSubmit={handleSend} className="flex items-end gap-2">
-              <button type="button" className="p-2.5 rounded-full hover:bg-white/5 text-white/30 transition-colors flex-shrink-0">
-                <Paperclip className="w-5 h-5" />
-              </button>
+              <AttachmentPicker
+                attachment={pendingAttachment}
+                onSelect={setPendingAttachment}
+                onRemove={() => setPendingAttachment(null)}
+              />
               <div className="flex-1 relative">
                 <input
                   ref={inputRef}
@@ -630,7 +658,7 @@ const Messages = () => {
               </div>
               <button
                 type="submit"
-                disabled={!newMessage.trim() || !activeDMUser}
+                disabled={(!newMessage.trim() && !pendingAttachment) || !activeDMUser}
                 className="w-11 h-11 rounded-full bg-primary flex items-center justify-center hover:bg-primary-400 transition-all disabled:opacity-20 disabled:hover:bg-primary shadow-lg shadow-blue-500/20 flex-shrink-0"
               >
                 <Send className="w-5 h-5 text-white" />
