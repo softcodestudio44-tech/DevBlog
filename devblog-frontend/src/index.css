@@ -352,7 +352,8 @@ body {
 }
 
 /* ===== Markdown Styles ===== */
-.prose-blue code {
+.prose-blue code,
+.markdown-content code {
   color: #3B82F6;
   background: rgba(37, 99, 235, 0.1);
   padding: 2px 6px;
@@ -360,17 +361,20 @@ body {
   font-size: 0.9em;
 }
 
-.prose-blue a {
+.prose-blue a,
+.markdown-content a {
   color: #2563EB;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
-.prose-blue a:hover {
+.prose-blue a:hover,
+.markdown-content a:hover {
   color: #3B82F6;
 }
 
-.prose-blue pre {
+.prose-blue pre,
+.markdown-content pre {
   background: rgba(0, 0, 0, 0.4);
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 12px;
@@ -965,7 +969,8 @@ html.light main .loading-shimmer {
 }
 
 /* Markdown blocks */
-html.light main .prose-blue pre { background: #f1f5f9; border-color: #e2e8f0; color: #0f172a; }
+html.light main .prose-blue pre,
+html.light main .markdown-content pre { background: #f1f5f9; border-color: #e2e8f0; color: #0f172a; }
 
 /* Auth pages */
 html.light main .glass-auth-card {

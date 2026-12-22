@@ -18,6 +18,8 @@ import { uploadChatFile } from '../lib/storage';
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
 
+const formatHandle = (name) => `@${(name || 'user').toLowerCase().replace(/[^a-z0-9]/g, '') || 'user'}`;
+
 const Messages = () => {
   const { user, isAuthenticated } = useAuth();
   const { toast } = useToast();
@@ -107,7 +109,7 @@ const Messages = () => {
 
       const { data, error } = await supabase
         .from('profiles')
-        .select('id, name, avatar, email')
+        .select('id, name, avatar, role')
         .in('id', partnerIds)
         .order('name', { ascending: true });
 
@@ -189,7 +191,7 @@ const Messages = () => {
       setActiveDMUser(target);
       setReplyTo(null);
       setShowSidebar(false);
-      setTimeout(() => markAsRead(), 300);
+      markAsRead(target.id);
       setPendingDMUserId(null);
       return;
     }
@@ -199,7 +201,7 @@ const Messages = () => {
       try {
         const { data, error } = await supabase
           .from('profiles')
-          .select('id, name, avatar, email')
+          .select('id, name, avatar, role')
           .eq('id', pendingDMUserId)
           .single();
         if (cancelled || error || !data || data.id === user?.id) return;
@@ -207,7 +209,7 @@ const Messages = () => {
         setActiveDMUser(data);
         setReplyTo(null);
         setShowSidebar(false);
-        setTimeout(() => markAsRead(), 300);
+        markAsRead(data.id);
       } catch (err) {
         console.error('Failed to resolve DM target:', err);
       } finally {
@@ -227,7 +229,7 @@ const Messages = () => {
     setShowSidebar(false);
     
     // Mark messages as read when opening a conversation
-    setTimeout(() => markAsRead(), 300);
+    markAsRead(targetUser.id);
   };
 
   // Auto-scroll to bottom when messages change
@@ -412,7 +414,7 @@ const Messages = () => {
                         <div className="min-w-0 flex-1">
                           <span className="text-sm font-medium truncate text-white/90">{u.name}</span>
                           <span className="text-[12px] text-white/50 truncate block">
-                            {u.email}
+                            {formatHandle(u.name)}
                           </span>
                         </div>
                       </div>

@@ -69,7 +69,7 @@ const MarkdownRenderer = ({ content }) => {
       }
 
       if (line.startsWith('- ') || line.startsWith('* ')) {
-        return <p key={index} className="text-white/80 mb-1 ml-4">• {parts.slice(1)}</p>;
+        return <p key={index} className="text-white/80 mb-1 ml-4">• {parseInline(line.slice(2))}</p>;
       }
 
       // Empty line

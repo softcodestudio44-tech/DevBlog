@@ -13,32 +13,46 @@ export const useRealtimeFallback = (pollNew, intervalMs = 10000) => {
     let cancelled = false;
     let timer = null;
 
-    const schedule = (ms = intervalMs) => {
-      inFlightRef.current = false;
-      if (!cancelled) {
-        timer = setTimeout(tick, ms);
+    const canPoll = () => document.visibilityState === 'visible' && navigator.onLine;
+
+    const clearTimer = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
       }
     };
 
+    const schedule = (ms = intervalMs) => {
+      clearTimer();
+      if (cancelled || !canPoll()) return;
+      timer = setTimeout(tick, ms);
+    };
+
     const tick = async () => {
-      if (cancelled || inFlightRef.current) return;
-      if (document.visibilityState !== 'visible') return;
-      if (!navigator.onLine) return;
+      timer = null;
+      if (cancelled || inFlightRef.current || !canPoll()) return;
       inFlightRef.current = true;
       try {
         await pollNew();
       } catch {
         // transient network error; keep polling
       } finally {
+        inFlightRef.current = false;
         schedule();
       }
     };
 
+    const onResume = () => schedule(0);
+
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('online', onResume);
     schedule();
 
     return () => {
       cancelled = true;
-      if (timer) clearTimeout(timer);
+      clearTimer();
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('online', onResume);
     };
   }, [pollNew, intervalMs]);
 };

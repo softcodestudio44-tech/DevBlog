@@ -5,7 +5,7 @@ import { isOnline, enqueueAction } from '../lib/offline';
 import { getProfileCache, hydrateProfile, setProfileCache } from '../lib/profileCache';
 import { useRealtimeFallback } from './useRealtimeFallback';
 
-const MESSAGE_SELECT = `*, author:profiles(id, name, avatar, email)`;
+const MESSAGE_SELECT = `*, author:profiles(id, name, avatar, role)`;
 
 export const useMessages = (channelId) => {
   const { user } = useAuth();
@@ -35,9 +35,9 @@ export const useMessages = (channelId) => {
   // Seed the profile cache with the local user so realtime echoes render instantly
   useEffect(() => {
     if (user?.id) {
-      setProfileCache(user.id, { id: user.id, name: user.name, avatar: user.avatar, email: user.email });
+      setProfileCache(user.id, { id: user.id, name: user.name, avatar: user.avatar, role: user.role });
     }
-  }, [user?.id, user?.name, user?.avatar]);
+  }, [user?.id, user?.name, user?.avatar, user?.role]);
 
   useEffect(() => {
     channelRef.current = channelId;
@@ -160,7 +160,9 @@ export const useMessages = (channelId) => {
         (payload) => {
           const updated = payload.new;
           setMessages((prev) =>
-            prev.map((m) => (m.id === updated.id ? { ...m, ...updated } : m))
+            updated.deleted_at
+              ? prev.filter((m) => m.id !== updated.id)
+              : prev.map((m) => (m.id === updated.id ? { ...m, ...updated } : m))
           );
         }
       )
@@ -221,7 +223,7 @@ export const useMessages = (channelId) => {
             created_at: queuedAt,
             queued: true,
             ...(attachment || {}),
-            author: { id: user.id, name: user.name, avatar: user.avatar },
+            author: { id: user.id, name: user.name, avatar: user.avatar, role: user.role },
           },
         ]);
         return { id: `offline-${queuedAt}`, queued: true };
@@ -238,7 +240,7 @@ export const useMessages = (channelId) => {
           created_at: new Date().toISOString(),
           optimistic: true,
           ...(attachment || {}),
-          author: { id: user.id, name: user.name, avatar: user.avatar },
+          author: { id: user.id, name: user.name, avatar: user.avatar, role: user.role },
         };
         setMessages((prev) => [...prev, optimisticMsg]);
 
@@ -300,9 +302,7 @@ export const useMessages = (channelId) => {
             .update({ deleted_at: new Date().toISOString() })
             .eq('id', messageId);
           if (error) throw error;
-          setMessages((prev) =>
-            prev.map((m) => (m.id === messageId ? { ...m, deleted_at: new Date().toISOString() } : m))
-          );
+          setMessages((prev) => prev.filter((m) => m.id !== messageId));
           return true;
         }
 

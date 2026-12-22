@@ -207,7 +207,7 @@ const CodeWindows = () => (
 
 const AnimatedBackground = ({ isLanding = false }) => {
   const { pathname } = useLocation();
-  const isAuth = ['/login', '/register', '/forgot-password'].includes(pathname);
+  const isAuth = ['/login', '/register', '/forgot-password', '/reset-password', '/verify-email', '/auth/callback'].includes(pathname);
   // Profile pages get a clean background so no code text sits behind the cards
   const isProfile = pathname.startsWith('/user/');
 

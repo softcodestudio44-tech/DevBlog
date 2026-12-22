@@ -8,8 +8,8 @@ import { useRealtimeFallback } from './useRealtimeFallback';
 
 const DM_SELECT = `
   *,
-  sender:profiles!direct_messages_sender_id_fkey(id, name, avatar, email),
-  recipient:profiles!direct_messages_recipient_id_fkey(id, name, avatar, email)
+  sender:profiles!direct_messages_sender_id_fkey(id, name, avatar),
+  recipient:profiles!direct_messages_recipient_id_fkey(id, name, avatar)
 `;
 
 export const useDirectMessages = (otherUserId) => {
@@ -27,9 +27,9 @@ export const useDirectMessages = (otherUserId) => {
   // Seed the profile cache with the local user so realtime echoes render instantly
   useEffect(() => {
     if (user?.id) {
-      setProfileCache(user.id, { id: user.id, name: user.name, avatar: user.avatar, email: user.email });
+      setProfileCache(user.id, { id: user.id, name: user.name, avatar: user.avatar, role: user.role });
     }
-  }, [user?.id, user?.name, user?.avatar]);
+  }, [user?.id, user?.name, user?.avatar, user?.role]);
 
   // Fetch DMs between current user and other user
   const fetchMessages = useCallback(async () => {
@@ -188,7 +188,9 @@ export const useDirectMessages = (otherUserId) => {
         },
         (payload) => {
           setMessages((prev) =>
-            prev.map((m) => (m.id === payload.new.id ? { ...m, ...payload.new } : m))
+            payload.new.deleted_at
+              ? prev.filter((m) => m.id !== payload.new.id)
+              : prev.map((m) => (m.id === payload.new.id ? { ...m, ...payload.new } : m))
           );
         }
       )
@@ -202,8 +204,24 @@ export const useDirectMessages = (otherUserId) => {
         },
         (payload) => {
           setMessages((prev) =>
-            prev.map((m) => (m.id === payload.new.id ? { ...m, ...payload.new } : m))
+            payload.new.deleted_at
+              ? prev.filter((m) => m.id !== payload.new.id)
+              : prev.map((m) => (m.id === payload.new.id ? { ...m, ...payload.new } : m))
           );
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'direct_messages',
+        },
+        (payload) => {
+          const removed = payload.old;
+          if (!removed?.id) return;
+          if (removed.sender_id !== user.id && removed.recipient_id !== user.id) return;
+          setMessages((prev) => prev.filter((m) => m.id !== removed.id));
         }
       )
       .subscribe();
@@ -213,7 +231,7 @@ export const useDirectMessages = (otherUserId) => {
     };
   }, [otherUserId, user?.id, fetchMessages]);
 
-  useRealtimeFallback(pollNew, 10000);
+  useRealtimeFallback(pollNew, 3000);
 
   // Send a DM
   const sendMessage = useCallback(
@@ -324,14 +342,15 @@ export const useDirectMessages = (otherUserId) => {
   );
 
   // Mark messages as read
-  const markAsRead = useCallback(async () => {
-    if (!otherUserId || !user?.id) return;
+  const markAsRead = useCallback(async (targetUserId = otherUserId) => {
+    const peerId = targetUserId || otherUserId;
+    if (!peerId || !user?.id) return;
 
     try {
       const { error } = await supabase
         .from('direct_messages')
         .update({ read_at: new Date().toISOString() })
-        .eq('sender_id', otherUserId)
+        .eq('sender_id', peerId)
         .eq('recipient_id', user.id)
         .is('read_at', null);
 
@@ -364,9 +383,7 @@ export const useDirectMessages = (otherUserId) => {
             .update({ deleted_at: new Date().toISOString() })
             .eq('id', messageId);
           if (error) throw error;
-          setMessages((prev) =>
-            prev.map((m) => (m.id === messageId ? { ...m, deleted_at: new Date().toISOString() } : m))
-          );
+          setMessages((prev) => prev.filter((m) => m.id !== messageId));
           return true;
         }
 

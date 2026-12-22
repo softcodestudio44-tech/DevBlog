@@ -34,7 +34,7 @@ const PostDetail = () => {
         .from('posts')
         .select(`
           *,
-          author:profiles!posts_author_id_fkey(id, name, avatar, email),
+          author:profiles!posts_author_id_fkey(id, name, avatar),
           likes:likes(count),
           comments:comments(count)
         `)

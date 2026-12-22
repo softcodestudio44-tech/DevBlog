@@ -6,6 +6,16 @@ import { supabase } from './supabase';
 const cache = {};
 const KEY = 'devblog-profile-cache';
 const TTL = 30 * 60 * 1000;
+const PROFILE_FIELDS = ['id', 'name', 'avatar', 'role'];
+
+const sanitizeProfile = (profile) => {
+  if (!profile) return null;
+  const clean = {};
+  for (const key of PROFILE_FIELDS) {
+    if (profile[key] !== undefined) clean[key] = profile[key];
+  }
+  return clean;
+};
 
 const readPersisted = () => {
   try {
@@ -26,7 +36,8 @@ const writePersisted = () => {
 const persisted = readPersisted();
 for (const [id, val] of Object.entries(persisted)) {
   if (val && val.ts && Date.now() - val.ts < TTL) {
-    cache[id] = val.profile;
+    const profile = sanitizeProfile(val.profile);
+    if (profile) cache[id] = profile;
   }
 }
 
@@ -34,7 +45,9 @@ export const getProfileCache = (id) => cache[id] || null;
 
 export const setProfileCache = (id, profile) => {
   if (!id || !profile) return;
-  cache[id] = profile;
+  const clean = sanitizeProfile(profile);
+  if (!clean) return;
+  cache[id] = clean;
   writePersisted();
 };
 
@@ -45,12 +58,13 @@ export const hydrateProfile = async (id) => {
   try {
     const { data, error } = await supabase
       .from('profiles')
-      .select('id, name, avatar, email')
+      .select('id, name, avatar, role')
       .eq('id', id)
       .single();
     if (error || !data) return null;
-    setProfileCache(id, data);
-    return data;
+    const profile = sanitizeProfile(data);
+    setProfileCache(id, profile);
+    return profile;
   } catch {
     return null;
   }

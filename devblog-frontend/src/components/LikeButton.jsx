@@ -119,7 +119,10 @@ const LikeButton = ({ postId, authorId, initialCount = 0 }) => {
 
     // Offline: queue the like for later sync
     if (!isOnline()) {
-      enqueueAction({ type: 'like', payload: { post_id: postId, user_id: user.id } });
+      enqueueAction({
+        type: newLiked ? 'like' : 'unlike',
+        payload: { post_id: postId, user_id: user.id },
+      });
       setLoading(false);
       return;
     }

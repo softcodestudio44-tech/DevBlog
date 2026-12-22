@@ -54,7 +54,7 @@ const Register = () => {
       if (data?.session) {
         navigate('/');
       } else {
-        setError('Account created! Check your inbox to confirm your email, then sign in.');
+        navigate(`/verify-email?email=${encodeURIComponent(email)}`);
       }
     } catch (err) {
       setError(err.message);

@@ -11,6 +11,12 @@ import { sendNotification } from '../lib/notify';
 import { uploadCover, uploadAvatar } from '../lib/storage';
 import { isAdminUser } from '../lib/admin';
 
+const PUBLIC_PROFILE_SELECT = [
+  'id', 'name', 'avatar', 'bio', 'github', 'twitter', 'linkedin',
+  'website', 'tiktok', 'facebook', 'location', 'cover_url', 'role',
+  'created_at',
+].join(', ');
+
 const UserProfile = () => {
   const { id } = useParams();
   const { user: currentUser, updateProfile } = useAuth();
@@ -64,7 +70,7 @@ const UserProfile = () => {
           try {
             const { data } = await supabase
               .from('profiles')
-              .select('id, name, avatar, email')
+              .select('id, name, avatar, role')
               .eq('id', followerId)
               .single();
             if (data) {
@@ -125,7 +131,7 @@ const UserProfile = () => {
           try {
             const { data } = await supabase
               .from('profiles')
-              .select('id, name, avatar, email')
+              .select('id, name, avatar, role')
               .eq('id', followingId)
               .single();
             if (data) {
@@ -172,7 +178,7 @@ const UserProfile = () => {
       // Fetch profile
       const { data: profileData, error: profileError } = await supabase
         .from('profiles')
-        .select('*')
+        .select(PUBLIC_PROFILE_SELECT)
         .eq('id', id)
         .single();
       if (profileError) throw profileError;
@@ -182,7 +188,7 @@ const UserProfile = () => {
         .from('posts')
         .select(`
           *,
-          author:profiles!posts_author_id_fkey(id, name, avatar, email),
+          author:profiles!posts_author_id_fkey(id, name, avatar),
           likes:likes(count),
           comments:comments(count)
         `)
@@ -218,11 +224,11 @@ const UserProfile = () => {
       ] = await Promise.all([
         supabase
           .from('follows')
-          .select('follower:profiles!follows_follower_id_fkey(id, name, avatar, email)')
+          .select('follower:profiles!follows_follower_id_fkey(id, name, avatar)')
           .eq('following_id', id),
         supabase
           .from('follows')
-          .select('following:profiles!follows_following_id_fkey(id, name, avatar, email)')
+          .select('following:profiles!follows_following_id_fkey(id, name, avatar)')
           .eq('follower_id', id),
       ]);
       if (followersError) console.error('Followers query error:', followersError);
@@ -298,6 +304,7 @@ const UserProfile = () => {
 
       const transformedPosts = (postsData || []).map(post => ({
         ...post,
+        createdAt: post.created_at,
         likeCount: post.likes?.[0]?.count || 0,
         commentCount: post.comments?.[0]?.count || 0,
         likes: undefined,
@@ -311,6 +318,7 @@ const UserProfile = () => {
 
       setProfile({
         ...profileData,
+        createdAt: profileData?.created_at,
         isAdmin: isAdminUser(profileData),
         postCount: postCount || 0,
         likeCount,
@@ -367,7 +375,7 @@ const UserProfile = () => {
           followersList: (prev.followersList || []).some(f => f.id === currentUser.id)
             ? prev.followersList
             : [
-                { id: currentUser.id, name: currentUser.name, avatar: currentUser.avatar, email: currentUser.email },
+                { id: currentUser.id, name: currentUser.name, avatar: currentUser.avatar },
                 ...(prev.followersList || []),
               ],
         }));
@@ -525,9 +533,7 @@ const UserProfile = () => {
 
   const getUsername = (user) => {
     if (!user) return '';
-    const fromEmail = user.email?.split('@')[0];
-    if (fromEmail) return fromEmail;
-    return (user.name || 'user').toLowerCase().replace(/[^a-z0-9]/g, '');
+    return (user.name || 'user').toLowerCase().replace(/[^a-z0-9]/g, '') || 'user';
   };
 
   const formatDate = (dateString) => {

@@ -30,7 +30,7 @@ const CommentItem = ({ comment, postId, postAuthorId, onCommentAdded, depth = 0 
         })
         .select(`
           *,
-          author:profiles(id, name, avatar, email)
+          author:profiles(id, name, avatar)
         `)
         .single();
 
@@ -191,13 +191,13 @@ const CommentSection = ({ postId, postAuthorId }) => {
         .from('comments')
         .select(`
           *,
-          author:profiles(id, name, avatar, email),
+          author:profiles(id, name, avatar),
           replies:comments(
             *,
-            author:profiles(id, name, avatar, email),
+            author:profiles(id, name, avatar),
             replies:comments(
               *,
-              author:profiles(id, name, avatar, email)
+              author:profiles(id, name, avatar)
             )
           )
         `)
@@ -244,10 +244,10 @@ const CommentSection = ({ postId, postAuthorId }) => {
             .from('comments')
             .select(`
               *,
-              author:profiles(id, name, avatar, email),
+              author:profiles(id, name, avatar),
               replies:comments(
                 *,
-                author:profiles(id, name, avatar, email)
+                author:profiles(id, name, avatar)
               )
             `)
             .eq('id', newComment.id)
@@ -320,7 +320,7 @@ const CommentSection = ({ postId, postAuthorId }) => {
         })
         .select(`
           *,
-          author:profiles(id, name, avatar, email)
+          author:profiles(id, name, avatar)
         `)
         .single();
 

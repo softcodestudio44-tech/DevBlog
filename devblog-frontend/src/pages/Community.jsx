@@ -13,7 +13,7 @@ import AttachmentPicker from '../components/AttachmentPicker';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useMessages } from '../hooks/useMessages';
-import { isAdminUser, isAdminEmail } from '../lib/admin';
+import { isAdminUser } from '../lib/admin';
 import { uploadChatFile } from '../lib/storage';
 
 const CHANNEL_ROOM_KEY = 'devblog-community-active-room';
@@ -658,7 +658,7 @@ const Community = () => {
                             <Link to={`/user/${msg.author_id}`} className="text-sm font-semibold text-primary-300/80 hover:text-primary-300 hover:underline truncate">
                               {msg.author?.name}
                             </Link>
-                            {isAdminEmail(msg.author?.email) && (
+                            {msg.author?.role === 'admin' && (
                               <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-primary/15 border border-primary/25 text-[9px] font-bold text-primary-300 uppercase tracking-wider">
                                 <Shield className="w-2.5 h-2.5" /> Admin
                               </span>

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { User, LogOut, Sun, Moon, Monitor, Check } from 'lucide-react';
+import { User, LogOut, Sun, Moon, Monitor, Check, Settings } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 
@@ -82,6 +82,15 @@ const ProfileMenu = () => {
             >
               <User className="w-4 h-4" />
               View Profile
+            </Link>
+
+            <Link
+              to="/settings"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-white/70 hover:text-white hover:bg-white/[0.04] transition-colors"
+            >
+              <Settings className="w-4 h-4" />
+              Settings
             </Link>
 
             <div className="border-t border-white/[0.06] px-4 py-3">

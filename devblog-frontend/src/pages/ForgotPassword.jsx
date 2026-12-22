@@ -1,32 +1,40 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Mail, ArrowLeft, CheckCircle2 } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import { useAuth } from '../context/AuthContext';
 import SEO from '../components/SEO';
 import Logo from '../components/Logo';
 
 const ForgotPassword = () => {
+  const { sendPasswordReset } = useAuth();
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown <= 0) return undefined;
+    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  const doSend = async () => {
+    setError('');
+    setLoading(true);
+    const { error: sendError } = await sendPasswordReset(email);
+    setLoading(false);
+    if (sendError) {
+      setError(sendError);
+    } else {
+      setSent(true);
+      setCooldown(30);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
-    setLoading(true);
-
-    try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/login`,
-      });
-      if (error) throw new Error(error.message);
-      setSent(true);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
+    await doSend();
   };
 
   return (
@@ -52,7 +60,17 @@ const ForgotPassword = () => {
           {sent ? (
             <div className="mb-6 p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-sm text-center">
               <CheckCircle2 className="w-5 h-5 inline-block mr-2 -mt-0.5" />
-              Reset link sent! Check your inbox.
+              Reset link sent! Check your inbox — the link is valid for a limited time.
+              <div className="mt-3">
+                <button
+                  type="button"
+                  onClick={doSend}
+                  disabled={loading || cooldown > 0}
+                  className="text-sm text-emerald-200 underline underline-offset-2 hover:text-emerald-100 transition-colors disabled:opacity-50 disabled:no-underline disabled:cursor-not-allowed"
+                >
+                  {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend link'}
+                </button>
+              </div>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-5">

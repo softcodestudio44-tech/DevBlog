@@ -15,11 +15,16 @@ import FloatingSupport from './components/FloatingSupport';
 import { useOfflineSync } from './hooks/useOfflineSync';
 import { useAuth } from './context/AuthContext';
 import { useToast } from './context/ToastContext';
+import { getSafeRedirect } from './lib/redirect';
 import Home from './pages/Home';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import ForgotPassword from './pages/ForgotPassword';
+import ResetPassword from './pages/ResetPassword';
+import VerifyEmail from './pages/VerifyEmail';
+import AuthCallback from './pages/AuthCallback';
+import Settings from './pages/Settings';
 import CreatePost from './pages/CreatePost';
 import EditPost from './pages/EditPost';
 import PostDetail from './pages/PostDetail';
@@ -30,14 +35,27 @@ import Messages from './pages/Messages';
 import BettyAI from './pages/BettyAI';
 
 function PublicOnly({ children }) {
-  const { isAuthenticated } = useAuth();
-  if (isAuthenticated) return <Navigate to="/" replace />;
+  const { isAuthenticated, loading } = useAuth();
+  const location = useLocation();
+  if (loading) return null;
+  if (isAuthenticated) {
+    // Preserve the originally requested route after signing in: when a
+    // RequireAuth bounce brings an (already authenticated) user back to
+    // /login?redirect=..., send them to the validated target instead of home.
+    const redirect = new URLSearchParams(location.search).get('redirect');
+    return <Navigate to={getSafeRedirect(redirect)} replace />;
+  }
   return children;
 }
 
 function RequireAuth({ children }) {
-  const { isAuthenticated } = useAuth();
-  if (!isAuthenticated) return <Navigate to="/" replace />;
+  const { isAuthenticated, loading } = useAuth();
+  const location = useLocation();
+  if (loading) return null;
+  if (!isAuthenticated) {
+    const target = location.pathname + location.search;
+    return <Navigate to={`/login?redirect=${encodeURIComponent(target)}`} replace />;
+  }
   return children;
 }
 
@@ -55,11 +73,11 @@ function AppContent() {
   const showLoader = loading || !minDelayDone;
 
   const location = useLocation();
-  const PUBLIC_PATHS = ['/login', '/register', '/forgot-password'];
+  const PUBLIC_PATHS = ['/login', '/register', '/forgot-password', '/reset-password', '/verify-email', '/auth/callback'];
   const isAuthPage = PUBLIC_PATHS.includes(location.pathname);
   const isLanding = location.pathname === '/' && !isAuthenticated;
   const showNav = !isAuthPage && !isLanding;
-  const showSupport = isLanding || location.pathname === '/login' || location.pathname === '/register';
+  const showSupport = isLanding || isAuthPage;
 
   const mainClass = showNav
     ? 'flex-1 flex flex-col min-w-0 pt-16 pb-[calc(60px+env(safe-area-inset-bottom))] lg:pb-0'
@@ -77,6 +95,10 @@ function AppContent() {
             <Route path="/login" element={<PublicOnly><Login /></PublicOnly>} />
             <Route path="/register" element={<PublicOnly><Register /></PublicOnly>} />
             <Route path="/forgot-password" element={<PublicOnly><ForgotPassword /></PublicOnly>} />
+            <Route path="/verify-email" element={<PublicOnly><VerifyEmail /></PublicOnly>} />
+            <Route path="/auth/callback" element={<AuthCallback />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
+            <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
             <Route path="/create" element={<RequireAuth><CreatePost /></RequireAuth>} />
             <Route path="/edit-post/:id" element={<RequireAuth><EditPost /></RequireAuth>} />
             <Route path="/post/:id" element={<RequireAuth><PostDetail /></RequireAuth>} />

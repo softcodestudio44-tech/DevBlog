@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { Save, Loader2, Image, X, ArrowLeft } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { isAdminUser } from '../lib/admin';
 import { usePosts } from '../hooks/usePosts';
 import { uploadFiles } from '../lib/storage';
 import SEO from '../components/SEO';
@@ -24,29 +25,35 @@ const EditPost = () => {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    fetchPost();
-  }, [id]);
+    const fetchPost = async () => {
+      if (!user?.id) {
+        setError('You must be signed in to edit a post');
+        setFetching(false);
+        return;
+      }
 
-  const fetchPost = async () => {
-    try {
-      setFetching(true);
-      const { data, error } = await supabase
-        .from('posts')
-        .select('*')
-        .eq('id', id)
-        .single();
-      if (error) throw error;
-      setTitle(data.title || '');
-      setContent(data.content || '');
-      setTags(data.tags ? data.tags.join(', ') : '');
-      setImages(data.images || []);
-    } catch (err) {
-      setError('Failed to load post');
-      console.error('Fetch post error:', err);
-    } finally {
-      setFetching(false);
-    }
-  };
+      try {
+        setFetching(true);
+        let query = supabase.from('posts').select('*').eq('id', id);
+        if (!isAdminUser(user)) {
+          query = query.eq('author_id', user.id);
+        }
+        const { data, error } = await query.single();
+        if (error) throw error;
+        setTitle(data.title || '');
+        setContent(data.content || '');
+        setTags(data.tags ? data.tags.join(', ') : '');
+        setImages(data.images || []);
+      } catch (err) {
+        setError('Post not found or you do not have permission to edit it');
+        console.error('Fetch post error:', err);
+      } finally {
+        setFetching(false);
+      }
+    };
+
+    fetchPost();
+  }, [id, user?.id]);
 
   const handleImageUpload = async (e) => {
     const files = Array.from(e.target.files);

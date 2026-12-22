@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { isOnline, cachePosts, getCachedPosts, enqueueAction } from '../lib/offline';
+import { getProfileCache, hydrateProfile, setProfileCache } from '../lib/profileCache';
 
 export const usePosts = () => {
   const { user } = useAuth();
@@ -11,6 +12,17 @@ export const usePosts = () => {
   const [error, setError] = useState(null);
   const [hasMore, setHasMore] = useState(false);
   const PAGE_SIZE = 10;
+  const postsLengthRef = useRef(0);
+
+  useEffect(() => {
+    postsLengthRef.current = posts.length;
+  }, [posts.length]);
+
+  useEffect(() => {
+    if (user?.id) {
+      setProfileCache(user.id, { id: user.id, name: user.name, avatar: user.avatar, role: user.role });
+    }
+  }, [user?.id, user?.name, user?.avatar, user?.role]);
 
   // Publish any scheduled posts whose time has come
   const publishScheduled = useCallback(async () => {
@@ -38,14 +50,14 @@ export const usePosts = () => {
         return;
       }
 
-      const from = reset ? 0 : posts.length;
+      const from = reset ? 0 : postsLengthRef.current;
       const to = from + PAGE_SIZE - 1;
 
       const { data, error } = await supabase
         .from('posts')
         .select(`
           *,
-          author:profiles!posts_author_id_fkey(id, name, avatar, email),
+          author:profiles!posts_author_id_fkey(id, name, avatar),
           likes:likes(count),
           comments:comments(count)
         `)
@@ -76,7 +88,7 @@ export const usePosts = () => {
       if (reset) setLoading(false);
       else setLoadingMore(false);
     }
-  }, [publishScheduled, posts.length]);
+  }, [publishScheduled]);
 
   // Subscribe to new posts, likes, and comments
   useEffect(() => {
@@ -94,29 +106,30 @@ export const usePosts = () => {
         },
         async (payload) => {
           const newPost = payload.new;
-          // Fetch the full post with author info
-          const { data } = await supabase
-            .from('posts')
-            .select(`
-              *,
-              author:profiles!posts_author_id_fkey(id, name, avatar, email),
-              likes:likes(count),
-              comments:comments(count)
-            `)
-            .eq('id', newPost.id)
-            .single();
+          if (newPost.is_draft) return;
 
-          if (data) {
-            setPosts((prev) => {
-              if (prev.some((p) => p.id === data.id)) return prev;
-              return [{
-                ...data,
-                likeCount: data.likes?.[0]?.count || 0,
-                commentCount: data.comments?.[0]?.count || 0,
-                likes: undefined,
-                comments: undefined,
-              }, ...prev];
-            });
+          const cached = getProfileCache(newPost.author_id)
+            || { id: newPost.author_id, name: '…', avatar: null };
+
+          setPosts((prev) => {
+            if (prev.some((p) => p.id === newPost.id)) return prev;
+            return [{
+              ...newPost,
+              author: cached,
+              likeCount: 0,
+              commentCount: 0,
+              likes: undefined,
+              comments: undefined,
+            }, ...prev];
+          });
+
+          if (!getProfileCache(newPost.author_id)) {
+            const profile = await hydrateProfile(newPost.author_id);
+            if (profile) {
+              setPosts((prev) =>
+                prev.map((p) => (p.id === newPost.id ? { ...p, author: profile } : p))
+              );
+            }
           }
         }
       )
@@ -209,7 +222,7 @@ export const usePosts = () => {
           })
           .select(`
             *,
-            author:profiles!posts_author_id_fkey(id, name, avatar, email)
+            author:profiles!posts_author_id_fkey(id, name, avatar)
           `)
           .single();
 
@@ -233,7 +246,7 @@ export const usePosts = () => {
           .eq('id', postId)
           .select(`
             *,
-            author:profiles!posts_author_id_fkey(id, name, avatar, email)
+            author:profiles!posts_author_id_fkey(id, name, avatar)
           `)
           .single();
 

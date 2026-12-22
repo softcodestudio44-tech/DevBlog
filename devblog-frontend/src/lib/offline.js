@@ -21,7 +21,11 @@ export const writeQueue = (queue) => {
 
 export const enqueueAction = (action) => {
   const queue = readQueue();
-  queue.push({ ...action, queuedAt: new Date().toISOString() });
+  queue.push({
+    ...action,
+    queuedAt: new Date().toISOString(),
+    queueId: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+  });
   writeQueue(queue);
 };
 

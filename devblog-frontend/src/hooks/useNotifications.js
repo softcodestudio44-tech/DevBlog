@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { fireNotification, requestNotificationPermission } from '../lib/browserNotify';
+import { hydrateProfile } from '../lib/profileCache';
 import { useRealtimeFallback } from './useRealtimeFallback';
 
 // The app route the user should be on for a given notification type.
@@ -52,17 +53,19 @@ export const useNotifications = () => {
         .from('notifications')
         .select(`
           *,
-          actor:profiles!notifications_actor_id_fkey(id, name, avatar, email)
+          actor:profiles!notifications_actor_id_fkey(id, name, avatar)
         `)
         .eq('user_id', user.id)
         .order('created_at', { ascending: false })
         .limit(50);
 
       if (error) throw error;
-      setNotifications(data || []);
-      setUnreadCount((data || []).filter((n) => !n.read).length);
-      if (data && data.length) {
-        latestRef.current = data[0].created_at;
+      const loaded = data || [];
+      setNotifications(loaded);
+      setUnreadCount(loaded.filter((n) => !n.read).length);
+      popupIdsRef.current = new Set(loaded.map((n) => n.id));
+      if (loaded.length) {
+        latestRef.current = loaded[0].created_at;
       } else {
         latestRef.current = null;
       }
@@ -85,11 +88,16 @@ export const useNotifications = () => {
       latestRef.current = newNotification.created_at;
     }
 
-    setNotifications((prev) => [
-      newNotification,
-      ...prev.filter((n) => n.id !== newNotification.id),
-    ]);
-    setUnreadCount((prev) => prev + 1);
+    setNotifications((prev) => {
+      const existing = prev.find((n) => n.id === newNotification.id);
+      const merged = existing
+        ? { ...existing, ...newNotification, actor: newNotification.actor || existing.actor }
+        : newNotification;
+      return [merged, ...prev.filter((n) => n.id !== newNotification.id)];
+    });
+    if (!newNotification.read) {
+      setUnreadCount((prev) => prev + 1);
+    }
 
     // Desktop popup + chime: once per notification id. Suppressed only
     // when the user is actively looking at the relevant page and the
@@ -109,10 +117,10 @@ export const useNotifications = () => {
         .from('notifications')
         .select(`
           *,
-          actor:profiles!notifications_actor_id_fkey(id, name, avatar, email)
+          actor:profiles!notifications_actor_id_fkey(id, name, avatar)
         `)
         .eq('user_id', user.id)
-        .gte('created_at', latestRef.current)
+        .gt('created_at', latestRef.current)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
@@ -147,12 +155,10 @@ export const useNotifications = () => {
           table: 'notifications',
           filter: `user_id=eq.${user.id}`,
         },
-        (payload) => {
-          const newNotification = payload.new;
-          handleNewNotification(newNotification);
-
-          // Re-fetch so the realtime row gets its actor profile join populated
-          fetchNotifications();
+        async (payload) => {
+          const row = payload.new;
+          const actor = await hydrateProfile(row.actor_id);
+          handleNewNotification({ ...row, actor: actor || undefined });
         }
       )
       .subscribe();
@@ -162,7 +168,7 @@ export const useNotifications = () => {
     };
   }, [user?.id, fetchNotifications, handleNewNotification]);
 
-  useRealtimeFallback(pollNew, 10000);
+  useRealtimeFallback(pollNew, 3000);
 
   // Mark a single notification as read
   const markAsRead = useCallback(

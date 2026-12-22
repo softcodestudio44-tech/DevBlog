@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Mail, Lock, Eye, EyeOff } from 'lucide-react';
+import { getSafeRedirect } from '../lib/redirect';
+import { Mail, Lock, Eye, EyeOff, CheckCircle2 } from 'lucide-react';
 import SEO from '../components/SEO';
 import Logo from '../components/Logo';
 
@@ -27,8 +28,12 @@ const Login = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [oauthLoading, setOauthLoading] = useState(null);
-  const { signIn, signInWithOAuth } = useAuth();
+  const [resendStatus, setResendStatus] = useState(null);
+  const { signIn, signInWithOAuth, resendVerification, waitForAuthenticated } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
+  const redirect = getSafeRedirect(searchParams.get('redirect'));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -38,7 +43,15 @@ const Login = () => {
     try {
       const { error } = await signIn(email, password);
       if (error) throw new Error(error);
-      navigate('/');
+
+      // Wait for auth state + profile to be fully established before leaving
+      // the login page, so the redirect target renders with a valid session.
+      const ready = await waitForAuthenticated();
+      if (!ready?.ok) {
+        setError(ready?.error || 'Sign-in took too long. Please try again.');
+        return;
+      }
+      navigate(redirect, { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -59,6 +72,18 @@ const Login = () => {
     }
   };
 
+  const isConfirmEmailError = /confirm your email/i.test(error);
+  const isAlreadyRegisteredError = /already registered|already exists/i.test(error);
+
+  const handleResendVerification = async () => {
+    if (!email) return;
+    setResendStatus(null);
+    const { error: resendError } = await resendVerification(email);
+    setResendStatus(resendError
+      ? { ok: false, msg: resendError }
+      : { ok: true, msg: 'Verification email sent! Check your inbox.' });
+  };
+
   return (
     <>
       <SEO title="Login - DevBlog" description="Login to your DevBlog account" />
@@ -73,6 +98,24 @@ const Login = () => {
           {error && (
             <div className="mb-6 p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-red-400 text-sm text-center">
               {error}
+            </div>
+          )}
+
+          {isConfirmEmailError && (
+            <div className="mb-6 p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-300 text-sm text-center">
+              <p className={resendStatus?.ok ? 'text-emerald-300' : ''}>
+                {resendStatus?.ok && <CheckCircle2 className="w-4 h-4 inline-block mr-1 -mt-0.5 text-emerald-300" />}
+                {resendStatus?.msg || 'Please confirm your email address before signing in.'}
+              </p>
+              {!resendStatus?.ok && (
+                <button
+                  type="button"
+                  onClick={handleResendVerification}
+                  className="mt-2 text-sm text-amber-200 underline underline-offset-2 hover:text-amber-100 transition-colors"
+                >
+                  Resend verification email
+                </button>
+              )}
             </div>
           )}
 
@@ -151,6 +194,12 @@ const Login = () => {
               {oauthLoading === 'github' ? <span className="spinner-xs" /> : <GithubIcon className="w-5 h-5" />}
             </button>
           </div>
+
+          {isAlreadyRegisteredError && (
+            <p className="text-xs text-white/40 text-center mt-4">
+              Already have a DevBlog account? Sign in with your email and password first, then connect Google or GitHub from Settings.
+            </p>
+          )}
 
           <p className="text-center text-sm text-white/40 mt-8">
             Are You New Member?{' '}
