@@ -15,6 +15,23 @@ export const useMessages = (channelId) => {
   const channelRef = useRef(channelId);
   const latestRef = useRef(null);
 
+  const ensureMembership = useCallback(async () => {
+    if (!channelId || !user?.id) return;
+    try {
+      const { error } = await supabase
+        .from('channel_members')
+        .upsert(
+          { channel_id: channelId, user_id: user.id },
+          { onConflict: 'channel_id,user_id', ignoreDuplicates: true }
+        );
+      if (error && error.code !== '23505') {
+        console.warn('Could not join channel:', error.message);
+      }
+    } catch (err) {
+      console.warn('Could not join channel:', err);
+    }
+  }, [channelId, user?.id]);
+
   // Seed the profile cache with the local user so realtime echoes render instantly
   useEffect(() => {
     if (user?.id) {
@@ -38,6 +55,8 @@ export const useMessages = (channelId) => {
     setError(null);
 
     try {
+      await ensureMembership();
+
       const { data, error } = await supabase
         .from('messages')
         .select(MESSAGE_SELECT)
@@ -58,7 +77,7 @@ export const useMessages = (channelId) => {
     } finally {
       setLoading(false);
     }
-  }, [channelId]);
+  }, [channelId, ensureMembership]);
 
   // Incremental catch-up poll for rows the realtime pipeline missed.
   // Merges only brand-new rows, preserving optimistic/offline placeholders.

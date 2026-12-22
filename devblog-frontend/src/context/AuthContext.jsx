@@ -1,5 +1,6 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
+import { clearChatAttachmentCache, setChatAttachmentCacheScope } from '../lib/chatAttachments';
 
 const AuthContext = createContext();
 
@@ -75,6 +76,7 @@ export const AuthProvider = ({ children }) => {
     // Check for existing session
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (session?.user) {
+        setChatAttachmentCacheScope(session.user.id);
         await applyRealtimeAuth(session);
         const profile = await ensureProfile(session.user);
         setUser({ ...session.user, ...profile });
@@ -88,17 +90,20 @@ export const AuthProvider = ({ children }) => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, session) => {
         if (event === 'SIGNED_IN' && session?.user) {
+          setChatAttachmentCacheScope(session.user.id);
           await applyRealtimeAuth(session);
           const profile = await ensureProfile(session.user);
           setUser({ ...session.user, ...profile });
           setProfile(profile);
           setIsAuthenticated(true);
         } else if (event === 'SIGNED_OUT') {
+          clearChatAttachmentCache();
           await applyRealtimeAuth(null);
           setUser(null);
           setProfile(null);
           setIsAuthenticated(false);
         } else if (event === 'TOKEN_REFRESHED' && session?.user) {
+          setChatAttachmentCacheScope(session.user.id);
           await applyRealtimeAuth(session);
           const profile = await ensureProfile(session.user);
           setUser({ ...session.user, ...profile });
@@ -163,6 +168,8 @@ export const AuthProvider = ({ children }) => {
       setIsAuthenticated(false);
     } catch (err) {
       console.error('Error signing out:', err);
+    } finally {
+      clearChatAttachmentCache();
     }
   };
 

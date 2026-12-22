@@ -679,6 +679,8 @@ const Community = () => {
                             <MarkdownRenderer content={msg.content} />
                             {msg.attachment_url && (
                               <AttachmentCard
+                                messageId={msg.id}
+                                kind="channel"
                                 attachment={{
                                   url: msg.attachment_url,
                                   name: msg.attachment_name,

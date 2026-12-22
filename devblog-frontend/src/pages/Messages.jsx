@@ -565,6 +565,8 @@ const Messages = () => {
                             <MarkdownRenderer content={msg.content} />
                             {msg.attachment_url && (
                               <AttachmentCard
+                                messageId={msg.id}
+                                kind="dm"
                                 attachment={{
                                   url: msg.attachment_url,
                                   name: msg.attachment_name,

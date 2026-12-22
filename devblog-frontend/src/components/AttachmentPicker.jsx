@@ -1,8 +1,7 @@
 import React, { useRef } from 'react';
 import { Paperclip, X, File, Image as ImageIcon } from 'lucide-react';
 import { useToast } from '../context/ToastContext';
-
-const MAX_SIZE = 10 * 1024 * 1024; // 10MB, matches bucket file_size_limit
+import { CHAT_ATTACHMENT_ACCEPT, validateChatAttachment } from '../lib/storage';
 
 const AttachmentPicker = ({ attachment, onSelect, onRemove, disabled = false }) => {
   const inputRef = useRef(null);
@@ -13,8 +12,9 @@ const AttachmentPicker = ({ attachment, onSelect, onRemove, disabled = false }) 
     e.target.value = '';
     if (!file) return;
 
-    if (file.size > MAX_SIZE) {
-      toast({ type: 'notification', title: 'File too large', body: 'Attachments are limited to 10 MB.' });
+    const validation = validateChatAttachment(file);
+    if (!validation.ok) {
+      toast({ type: 'notification', title: 'Attachment not allowed', body: validation.error });
       return;
     }
     onSelect(file);
@@ -24,7 +24,7 @@ const AttachmentPicker = ({ attachment, onSelect, onRemove, disabled = false }) 
 
   return (
     <>
-      <input ref={inputRef} type="file" className="hidden" onChange={handleFile} />
+      <input ref={inputRef} type="file" accept={CHAT_ATTACHMENT_ACCEPT} className="hidden" onChange={handleFile} />
       <button
         type="button"
         disabled={disabled}
